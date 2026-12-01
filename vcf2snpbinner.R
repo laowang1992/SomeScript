@@ -16,6 +16,8 @@ p <- add_argument(parser = p, arg = "--parent2", short = "-P", help = "name of p
 #
 p <- add_argument(parser = p, arg = "--minDP_p1", short = "-d", help = "Minimum depth of parent_1", type = "numeric", default = 5)
 p <- add_argument(parser = p, arg = "--minDP_p2", short = "-D", help = "Minimum depth of parent_2", type = "numeric", default = 5)
+p <- add_argument(parser = p, arg = "--maxDP_p1", short = "-u", help = "Maximum depth of parent_1; Inf means no upper limit", type = "numeric", default = Inf)
+p <- add_argument(parser = p, arg = "--maxDP_p2", short = "-U", help = "Maximum depth of parent_2; Inf means no upper limit", type = "numeric", default = Inf)
 #
 p <- add_argument(parser = p, arg = "--max_missing", short = "-m", help = "Maximum missing rate of SNP", type = "numeric", default = 0.3)
 
@@ -31,6 +33,8 @@ parent1  <-  argv$parent1
 parent2  <-  argv$parent2
 minDP_p1 <-  argv$minDP_p1
 minDP_p2 <-  argv$minDP_p2
+maxDP_p1 <-  argv$maxDP_p1
+maxDP_p2 <-  argv$maxDP_p2
 max_missing <- argv$max_missing
 
 test <- FALSE
@@ -41,6 +45,8 @@ if (test) {
   parent2 <- "HPM"
   minDP_p1 <- 5
   minDP_p2 <- 5
+  maxDP_p1 <- Inf
+  maxDP_p2 <- Inf
   max_missing <- 0.3
 }
 
@@ -52,8 +58,9 @@ samples <- samples[!(samples %in% c(parent1, parent2, "ID"))]
 
 gt_parent <- gt %>% select(ID, p1_gt = all_of(parent1), p2_gt = all_of(parent2))
 dp_parent <- dp %>% select(ID, p1_dp = all_of(parent1), p2_dp = all_of(parent2))
-parent <- gt_parent %>% left_join(dp_parent, by = "ID") %>% 
-  filter(p1_dp >= minDP_p1, p2_dp >= minDP_p2) %>% 
+parent <- gt_parent %>% left_join(dp_parent, by = "ID") %>%
+  filter(p1_dp >= minDP_p1, p1_dp <= maxDP_p1,
+         p2_dp >= minDP_p2, p2_dp <= maxDP_p2) %>%
   filter((p1_gt=="1/1" | p1_gt=="0/0") & (p2_gt=="1/1" | p2_gt=="0/0") & p1_gt != p2_gt)
 
 RIL_gt <- gt %>% select(ID, all_of(samples)) %>% 
@@ -71,7 +78,7 @@ df <- gt %>%
   mutate(across(c(-ID, -p1_gt, -p2_gt), ~ case_when(
     . == p1_gt ~ "a",          # 与p1_gt相同的元素替换为"a"
     . == p2_gt ~ "b",          # 与p2_gt相同的元素替换为"b"
-    . == "0/1" ~ "h",          # 等于"0/1"的元素替换为"h"
+    . %in% c("0/1", "1/0") ~ "h", # 等于"0/1"或"1/0"的元素替换为"h"
     is.na(.) ~ "-",            # NA替换为"-"
     TRUE ~ "-"                    # 其他值保持不变
   ))) %>% select(-p1_gt, -p2_gt)
@@ -102,14 +109,15 @@ write_tsv(x = stat, file = paste(out_prefix, "stat.txt", sep = "."))
 p_het <- ggplot(stat, aes(x = het_percent)) + 
   geom_histogram(bins = 50, fill = "orange") + 
   scale_y_continuous(expand = c(0, 0)) + 
-  labs(x = "Individual heterozygosity rate", y = "Count") + 
+  labs(x = "Heterozygosity SNP rate per sample", y = "Count") + 
   cowplot::theme_half_open()
 ggsave(p_het, filename = paste(out_prefix, "heterozygosityRate.pdf", sep = "."), width = 5, height = 3.5)
 ggsave(p_het, filename = paste(out_prefix, "heterozygosityRate.png", sep = "."), width = 5, height = 3.5, units = "in", dpi = 500)
 p_miss <- ggplot(stat, aes(x = missing_percent)) + 
   geom_histogram(bins = 50, fill = "orange") + 
   scale_y_continuous(expand = c(0, 0)) + 
-  labs(x = "Individual missing rate", y = "Count") + 
+  labs(x = "Missing SNP rate per sample", y = "Count") + 
   cowplot::theme_half_open()
 ggsave(p_miss, filename = paste(out_prefix, "missingRate.pdf", sep = "."), width = 5, height = 3.5)
 ggsave(p_miss, filename = paste(out_prefix, "missingRate.png", sep = "."), width = 5, height = 3.5, units = "in", dpi = 500)
+
